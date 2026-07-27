@@ -1,127 +1,95 @@
-import logging
 import ast
+import logging
 import operator
-from typing import Dict, Any, List
-from pydantic import BaseModel, Field
+from typing import Optional
 from langchain_core.tools import tool
-
-# Import our Day 1 Hybrid Search Engine!
 from src.retrieval.hybrid_search import HybridRetrievalEngine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-# Initialize database engine once as a singleton
-_retrieval_engine = None
-
-def get_retrieval_engine() -> HybridRetrievalEngine:
-    global _retrieval_engine
-    if _retrieval_engine is None:
-        logger.info("Initializing Singleton Hybrid Retrieval Engine for Agent Tools...")
-        _retrieval_engine = HybridRetrievalEngine()
-    return _retrieval_engine
+# Singleton retriever instance initialized on first tool call
+_retriever_instance: Optional[HybridRetrievalEngine] = None
 
 
-# --- TOOL 1: HARDWARE & SPECIFICATION SEARCH ---
-
-class HardwareSearchInput(BaseModel):
-    """Strict input schema for querying the enterprise hardware database."""
-    query: str = Field(
-        ..., 
-        description="Detailed, specific search query about motor specs, voltage, current, or system architecture.",
-        min_length=3
-    )
+def get_retriever() -> HybridRetrievalEngine:
+    global _retriever_instance
+    if _retriever_instance is None:
+        _retriever_instance = HybridRetrievalEngine()
+    return _retriever_instance
 
 
-@tool("search_hardware_database", args_schema=HardwareSearchInput)
+@tool
 def search_hardware_database(query: str) -> str:
     """
-    Searches the internal Qdrant vector database using hybrid BM25 + dense retrieval and cross-encoder reranking.
-    Use this tool whenever you need factual documentation, part numbers, voltages, stall torques, or architecture details.
+    Searches the Savage Sentinel technical database for hardware specs, wiring diagrams, 
+    thermal thresholds, and Monk OS operational guidelines.
+    
+    Args:
+        query: Specific technical question or part name to look up.
     """
     logger.info(f"[TOOL EXECUTION] Searching hardware database for: '{query}'")
     try:
-        engine = get_retrieval_engine()
-        results = engine.search_and_rerank(query_text=query, top_k_initial=15, top_k_final=2)
-        
-        if not results:
-            return "DATABASE ERROR: No relevant documentation found for this query. Do not guess specs."
+        retriever = get_retriever()
+        chunks = retriever.search_and_rerank(query=query, top_k_initial=5, top_k_final=2, use_query_transform=True)
+        if not chunks:
+            return "No matching hardware documentation found in Qdrant vector database."
             
-        formatted_output = "--- RETRIEVED HARDWARE SPECIFICATIONS ---\n"
-        for idx, res in enumerate(results, 1):
-            formatted_output += f"[Source #{idx}: {res.metadata.file_name} (Relevance Score: {res.score:.2f})]\n"
-            formatted_output += f"{res.text}\n---\n"
-            
-        return formatted_output
+        results = []
+        for i, chunk in enumerate(chunks, 1):
+            results.append(f"[Source: {chunk.source} | Relevancy Score: {chunk.score:.4f}]\n{chunk.text}")
+        return "\n\n".join(results)
     except Exception as e:
-        logger.error(f"Database tool failed: {str(e)}")
-        return f"DATABASE ERROR: Failed to execute search due to: {str(e)}"
+        logger.error(f"Hardware database search failed: {e}")
+        return f"Database lookup error: {str(e)}"
 
 
-# --- TOOL 2: SAFE MATHEMATICAL EVALUATOR ---
-
-class MathInput(BaseModel):
-    """Strict input schema for evaluating mathematical expressions."""
-    expression: str = Field(
-        ..., 
-        description="A pure mathematical expression using numbers and operators (+, -, *, /, **). Example: '24 * (43 * 0.5)'"
-    )
-
-
-@tool("execute_python_math", args_schema=MathInput)
+@tool
 def execute_python_math(expression: str) -> str:
     """
-    Executes exact mathematical calculations.
-    ALWAYS use this tool when computing power (Watts), voltage ratios, torque scaling, or battery drain.
-    Never calculate math mentally; ALWAYS pass the numerical formula here.
-    """
-    logger.info(f"[TOOL EXECUTION] Evaluating mathematical expression: '{expression}'")
+    Safely executes deterministic mathematical expressions (e.g., Ohm's Law, power dissipation, torque ratios).
     
-    # Supported safe operators to prevent malicious code injection via raw eval()
-    operators = {
+    Args:
+        expression: A mathematical expression string containing numbers and arithmetic operators (+, -, *, /, **, ()).
+    """
+    logger.info(f"[TOOL EXECUTION] Evaluating arithmetic expression: '{expression}'")
+    
+    supported_operators = {
         ast.Add: operator.add,
         ast.Sub: operator.sub,
         ast.Mult: operator.mul,
         ast.Div: operator.truediv,
         ast.Pow: operator.pow,
-        ast.USub: operator.neg
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
     }
 
-    def eval_node(node):
-        if isinstance(node, ast.Constant):  # <number>
+    def _eval(node):
+        if isinstance(node, ast.Num):  # < Python 3.8 compatibility
             return node.n
-        elif isinstance(node, ast.BinOp):  # <left> <operator> <right>
-            left = eval_node(node.left)
-            right = eval_node(node.right)
-            return operators[type(node.op)](left, right)
-        elif isinstance(node, ast.UnaryOp):  # <operator> <operand> e.g., -1
-            return operators[type(node.op)](eval_node(node.operand))
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError("Only numeric constants are permitted.")
+        elif isinstance(node, ast.BinOp):
+            op_type = type(node.op)
+            if op_type in supported_operators:
+                return supported_operators[op_type](_eval(node.left), _eval(node.right))
+            raise ValueError(f"Unsupported binary operator: {op_type.__name__}")
+        elif isinstance(node, ast.UnaryOp):
+            op_type = type(node.op)
+            if op_type in supported_operators:
+                return supported_operators[op_type](_eval(node.operand))
+            raise ValueError(f"Unsupported unary operator: {op_type.__name__}")
         else:
-            raise TypeError(f"Unsupported mathematical operation: {node}")
+            raise ValueError(f"Unsupported AST node type: {type(node).__name__}")
 
     try:
-        # Clean the expression string and parse via Python AST
-        clean_expr = expression.replace(" ", "").replace("^", "**")
-        parsed_ast = ast.parse(clean_expr, mode='eval').body
-        result = eval_node(parsed_ast)
-        logger.info(f"[TOOL SUCCESS] Math result: {result}")
-        return f"MATH RESULT: {result}"
+        clean_expr = expression.strip().replace("^", "**")
+        parsed_ast = ast.parse(clean_expr, mode="eval")
+        result = _eval(parsed_ast.body)
+        logger.info(f"[MATH SUCCESS] {clean_expr} = {result}")
+        return str(result)
     except Exception as e:
-        logger.error(f"Math tool failed on expression '{expression}': {str(e)}")
-        return f"MATH ERROR: Could not evaluate '{expression}'. Ensure it contains only numbers and standard operators (+, -, *, /, **)."
-
-
-if __name__ == "__main__":
-    print("\n--- TESTING AGENT TOOLS DIRECTLY ---")
-    
-    # Test 1: Verify Hardware Database Search Tool
-    db_output = search_hardware_database.invoke({"query": "What is the max current for the BTS7960 driver?"})
-    print("\n[Test 1 Output - Database Search]:")
-    print(db_output)
-    
-    # Test 2: Verify Math Tool (Calculating Watts: V * I)
-    math_output = execute_python_math.invoke({"expression": "24 * (43 * 0.5)"})
-    print("\n[Test 2 Output - Math Execution]:")
-    print(math_output)
-    
-    print("\n--- ALL TOOLS COMPREHENSIVELY TESTED & VERIFIED ---")
+        logger.warning(f"[MATH FAILED] Could not evaluate '{expression}': {e}")
+        return f"Mathematical evaluation error: {str(e)}"

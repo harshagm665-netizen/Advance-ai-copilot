@@ -1,12 +1,10 @@
 import logging
-from typing import List, Dict, Any, Set
-from pydantic import BaseModel, Field
+from typing import List, Dict, Any
+from pydantic import BaseModel
 from qdrant_client import QdrantClient
-from qdrant_client.http import models as rest
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from rank_bm25 import BM25Okapi
 
-# Import our Day 4 Query Transformation Engine
 try:
     from src.retrieval.query_transform import QueryTransformationEngine
 except ImportError:
@@ -27,7 +25,7 @@ class RetrievedChunk(BaseModel):
 
 class HybridRetrievalEngine:
     def __init__(self, qdrant_host: str = "localhost", qdrant_port: int = 6333):
-        logger.info("Initializing Day 4 Upgraded Hybrid RRF Retrieval Engine...")
+        logger.info("Initializing Upgraded Hybrid RRF Retrieval Engine...")
         self.client = QdrantClient(host=qdrant_host, port=qdrant_port)
         
         logger.info("Loading dense embedding model (all-MiniLM-L6-v2)...")
@@ -36,9 +34,7 @@ class HybridRetrievalEngine:
         logger.info("Loading local Cross-Encoder reranker (ms-marco-MiniLM-L-6-v2)...")
         self.reranker = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
         
-        logger.info("Initializing Query Transformation Engine...")
         self.query_transformer = QueryTransformationEngine() if QueryTransformationEngine else None
-        
         self.bm25: BM25Okapi = None
         self.doc_store: Dict[str, Dict[str, Any]] = {}
         self._sync_bm25_index()
@@ -80,7 +76,7 @@ class HybridRetrievalEngine:
         doc_ids = list(self.doc_store.keys())
         bm25_hits = {doc_ids[idx]: bm25_scores[idx] for idx in top_bm25_indices if bm25_scores[idx] > 0}
 
-        # 2. Dense Vector Lookup in Qdrant
+        # 2. Dense Vector Lookup in Qdrant (Modern v1.18+ API)
         query_vector = self.dense_model.encode(query, normalize_embeddings=True).tolist()
         dense_results = self.client.query_points(
             collection_name=COLLECTION_NAME, query=query_vector, limit=top_k
@@ -116,13 +112,8 @@ class HybridRetrievalEngine:
         top_k_final: int = 3,
         use_query_transform: bool = True
     ) -> List[RetrievedChunk]:
-        """
-        Executes Multi-Query RRF across Original, HyDE, and Step-Back queries,
-        then pools candidates into the Cross-Encoder for precision reranking.
-        """
+        """Executes Multi-Query RRF across Original, HyDE, and Step-Back queries, then reranks with Cross-Encoder."""
         pooled_candidates: Dict[str, Dict[str, Any]] = {}
-        
-        # Determine query variations to execute
         queries_to_run = [query]
         
         if use_query_transform and self.query_transformer:
@@ -131,7 +122,6 @@ class HybridRetrievalEngine:
             queries_to_run.append(transforms["hyde_document"])
             queries_to_run.append(transforms["step_back_query"])
             
-        # Execute RRF across all query variations and pool unique candidates
         for idx, q_var in enumerate(queries_to_run):
             q_label = ["Original", "HyDE", "Step-Back"][idx] if idx < 3 else f"Var-{idx}"
             logger.info(f"[Multi-Query Pool] Searching Qdrant for ({q_label}): '{q_var[:50]}...'")
@@ -142,7 +132,6 @@ class HybridRetrievalEngine:
                 if doc_id not in pooled_candidates:
                     pooled_candidates[doc_id] = hit
                 else:
-                    # Accumulate RRF scores if chunk was found across multiple query variations!
                     pooled_candidates[doc_id]["rrf_score"] += hit["rrf_score"]
 
         candidate_list = list(pooled_candidates.values())
@@ -151,18 +140,15 @@ class HybridRetrievalEngine:
             return []
 
         logger.info(f"[Cross-Encoder] Reranking {len(candidate_list)} unique pooled chunks against raw query...")
-        
-        # Prepare Cross-Encoder pairs strictly against the ORIGINAL user query
         rerank_pairs = [[query, item["text"]] for item in candidate_list]
         cross_scores = self.reranker.predict(rerank_pairs)
 
         for i, score in enumerate(cross_scores):
             candidate_list[i]["cross_score"] = float(score)
 
-        # Sort by Cross-Encoder confidence
         reranked_candidates = sorted(candidate_list, key=lambda x: x["cross_score"], reverse=True)[:top_k_final]
 
-        final_chunks = [
+        return [
             RetrievedChunk(
                 id=item["id"],
                 text=item["text"],
@@ -171,29 +157,3 @@ class HybridRetrievalEngine:
             )
             for item in reranked_candidates
         ]
-
-        logger.info(f"Successfully retrieved and reranked top {len(final_chunks)} chunks.")
-        return final_chunks
-
-
-if __name__ == "__main__":
-    print("\n" + "="*80)
-    print("--- TESTING DAY 4 MULTI-QUERY HYBRID RAG ENGINE ---")
-    print("="*80)
-    
-    retriever = HybridRetrievalEngine()
-    
-    test_query = "N20 motor hot"
-    print(f"\n[EXECUTION] Testing Vague Query: '{test_query}' with HyDE + Step-Back enabled...")
-    
-    results = retriever.search_and_rerank(test_query, top_k_initial=5, top_k_final=2, use_query_transform=True)
-    
-    print("\n" + "-"*80)
-    print("--- FINAL RERANKED TOP CANDIDATES ---")
-    print("-" * 80)
-    for idx, chunk in enumerate(results):
-        print(f"\n[Rank #{idx+1}] Score: {chunk.score:.4f} | Source: {chunk.source}")
-        print(f"Text: \"{chunk.text[:200]}...\"")
-        
-    print("\n" + "="*80)
-    print("--- MULTI-QUERY RRF VERIFIED ---")

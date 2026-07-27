@@ -1,9 +1,9 @@
 import logging
 import uuid
-from typing import List, Dict
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as rest
 from sentence_transformers import SentenceTransformer
+from src.models.schemas import DocumentChunk, DocumentMetadata
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -11,8 +11,6 @@ logger = logging.getLogger(__name__)
 COLLECTION_NAME = "savage_sentinel_docs"
 VECTOR_DIM = 384  # Matches all-MiniLM-L6-v2 output dimension
 
-
-# --- RAW SAVAGE SENTINEL HARDWARE & SOFTWARE SPECIFICATIONS ---
 RAW_DOCUMENTATION = [
     {
         "source": "savage_sentinel_sys_arch_v2.md",
@@ -28,7 +26,7 @@ RAW_DOCUMENTATION = [
     },
     {
         "source": "thermal_management_protocol.md",
-        "text": "Excessive heat generation in the Johnson N20 motor or dual H-bridge motor driver typically indicates mechanical binding, sustained stall currents exceeding 1.0A, or voltage spikes above 14V DC. To mitigate thermal degradation, ensure continuous airflow across the chassis and verify that Monk OS current telemetry triggers an emergency cut-off if temperatures exceed 75 degrees Celsius."
+        "text": "Excessive heat generation in the Johnson N20 motor or dual H-bridge motor driver typically indicates mechanical binding, sustained stall currents exceeding 1.0A, or voltage spikes above 14V DC. To mitigate thermal degradation, ensure continuous airflow across the chassis and verify that Monk OS current telemetry triggers an emergency cut-off if temperatures exceed 75°C."
     },
     {
         "source": "savage_sentinel_boot_sequence.md",
@@ -44,53 +42,37 @@ def run_ingestion_pipeline(qdrant_host: str = "localhost", qdrant_port: int = 63
     logger.info("Loading embedding encoder (all-MiniLM-L6-v2)...")
     encoder = SentenceTransformer("all-MiniLM-L6-v2")
 
-    # 1. Recreate Collection with proper schema
     logger.info(f"Creating / Resetting Qdrant collection: '{COLLECTION_NAME}'...")
     if client.collection_exists(COLLECTION_NAME):
         client.delete_collection(COLLECTION_NAME)
 
     client.create_collection(
         collection_name=COLLECTION_NAME,
-        vectors_config=rest.VectorParams(
-            size=VECTOR_DIM,
-            distance=rest.Distance.COSINE
-        )
+        vectors_config=rest.VectorParams(size=VECTOR_DIM, distance=rest.Distance.COSINE)
     )
-    logger.info("Qdrant collection schema initialized successfully.")
 
-    # 2. Encode text and prepare points
     points_to_upsert = []
     logger.info(f"Processing and embedding {len(RAW_DOCUMENTATION)} technical documentation chunks...")
 
     for doc in RAW_DOCUMENTATION:
-        doc_id = str(uuid.uuid4())
-        vector = encoder.encode(doc["text"], normalize_embeddings=True).tolist()
+        chunk = DocumentChunk(
+            id=str(uuid.uuid4()),
+            text=doc["text"],
+            metadata=DocumentMetadata(source=doc["source"])
+        )
+        vector = encoder.encode(chunk.text, normalize_embeddings=True).tolist()
         
-        payload = {
-            "text": doc["text"],
-            "source": doc["source"]
-        }
-
         points_to_upsert.append(
             rest.PointStruct(
-                id=doc_id,
+                id=chunk.id,
                 vector=vector,
-                payload=payload
+                payload={"text": chunk.text, "source": chunk.metadata.source}
             )
         )
 
-    # 3. Upsert into Qdrant
-    client.upsert(
-        collection_name=COLLECTION_NAME,
-        points=points_to_upsert
-    )
+    client.upsert(collection_name=COLLECTION_NAME, points=points_to_upsert)
     logger.info(f"[SUCCESS] Ingested {len(points_to_upsert)} vectors into '{COLLECTION_NAME}'!")
 
 
 if __name__ == "__main__":
-    print("\n" + "="*80)
-    print("--- STARTING DAY 1 / DAY 4 QDRANT DATA INGESTION PIPELINE ---")
-    print("="*80)
     run_ingestion_pipeline()
-    print("="*80)
-    print("--- INGESTION COMPLETE ---")
