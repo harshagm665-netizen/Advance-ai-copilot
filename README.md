@@ -151,7 +151,7 @@ $env:GROQ_API_KEY_1 = "gsk_your_primary_groq_key"
 $env:GROQ_API_KEY_2 = "gsk_your_secondary_groq_key"   # for round-robin load balancing
 $env:GOOGLE_API_KEY = "your_gemini_key"               # for RAGAS automated evaluation
 ```
-> ⚠️ Never commit real keys or paste them into shared terminals/logs — treat `.env` as gitignored and rotate any key that leaks into a log, chat, or screenshot.
+
 
 ### 3. Local Development & Pipeline Verifications
 If you prefer running modules directly via `uv` instead of the full container stack:
