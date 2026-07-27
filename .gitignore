@@ -1,0 +1,31 @@
+# Virtual Environment
+.venv/
+env/
+venv/
+
+# Environment Variables & Secrets (CRITICAL)
+.env
+.env.local
+*.pem
+
+# Python Caches & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local Vector Database & Redis Data Storage
+qdrant_data/
+redis_data/
+*.sqlite
+*.db
+
+# HuggingFace & Model Cache
+.cache/
+models/
+
+# OS / Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
