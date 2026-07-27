@@ -1,15 +1,15 @@
 # 🤖 Savage Sentinel: Autonomous Hardware Systems AI Copilot
 
 [![Architecture: LangGraph](https://img.shields.io/badge/Architecture-LangGraph%20Cyclic%20State-blue.svg)](https://github.com/langchain-ai/langgraph)
-[![Vector DB: Qdrant](https://img.shields.io/badge/Vector%20DB-Qdrant%20Hybrid%20RRF-red.svg)](https://qdrant.tech/)
-[![Cache: Redis VSS](https://img.shields.io/badge/Semantic%20Cache-Redis%20Vector%20Search-dc382d.svg)](https://redis.io/)
+[![Vector & Cache: Qdrant + Redis](https://img.shields.io/badge/Vector%20%26%20Memory-Qdrant%20RRF%20%2B%20Redis%20VSS-red.svg)](https://redis.io/)
+[![API: FastAPI](https://img.shields.io/badge/API-FastAPI%20Async-009688.svg)](https://fastapi.tiangolo.com/)
 [![Evaluation: RAGAS](https://img.shields.io/badge/Evaluation-RAGAS%20CI%2FCD-green.svg)](https://docs.ragas.io/)
 [![Inference: Groq LPU](https://img.shields.io/badge/Inference-Groq%20LPU%20(~300%20tok%2Fsec)-orange.svg)](https://groq.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey.svg)](LICENSE)
 
 An enterprise-grade, deterministic AI copilot engineered to architect, troubleshoot, and calculate complex specifications for autonomous robotics platforms — purpose-built around the **Savage Sentinel** hardware stack.
 
-Unlike a standard linear `Prompt → LLM → Output` chain, this system implements a **self-healing, cyclic state machine** with query-transformation-aware retrieval and persistent episodic memory. Every response path is continuously validated by an automated RAGAS evaluation suite and accelerated by a sub-15ms semantic caching layer.
+Unlike a standard linear `Prompt → LLM → Output` chain, this system implements a **self-healing, cyclic state machine** wrapped in an asynchronous **FastAPI** backend and containerized via **Docker Compose**. It combines pre-retrieval query expansion, multi-hop database retrieval, enterprise safety guardrails, persistent episodic memory, and deterministic mathematical execution — all continuously validated by an automated RAGAS evaluation suite.
 
 ---
 
@@ -17,7 +17,10 @@ Unlike a standard linear `Prompt → LLM → Output` chain, this system implemen
 
 ```mermaid
 flowchart TD
-    A["📥 Incoming User Query"] --> B{"⚡ Redis Semantic Cache<br/>Cosine Similarity ≥ 0.92"}
+    A["📥 Incoming User Query (FastAPI)"] --> SG["🛡️ Enterprise Guardrails<br/>Prompt Injection & Override Shield"]
+
+    SG -- "Blocked" --> ERR["❌ HTTP 400 Bad Request"]
+    SG -- "Passed" --> B{"⚡ Redis Semantic Cache<br/>Cosine Similarity ≥ 0.92"}
 
     B -- "HIT · ~12ms · $0.00" --> C["✅ Return Cached Response"]
     B -- "MISS" --> M["🧠 Redis Episodic Memory<br/>Inject User Profile & Constraints"]
@@ -40,6 +43,8 @@ flowchart TD
     G -- "Reasoning Continues" --> D
     H --> C
 
+    style SG fill:#8e44ad,stroke:#fff,color:#fff
+    style ERR fill:#8e44ad,stroke:#fff,color:#fff
     style B fill:#1a1a2e,stroke:#e94560,color:#fff
     style M fill:#16213e,stroke:#e94560,color:#fff
     style D fill:#16213e,stroke:#0f3460,color:#fff
@@ -51,49 +56,42 @@ flowchart TD
     style H fill:#1a1a2e,stroke:#00b894,color:#fff
 ```
 
-**Read the graph as a decision funnel, not a pipeline:** every query first hits the cache; a genuine miss loads the user's episodic memory before reasoning even starts; a retrieval-bound tool call gets rewritten (HyDE / step-back) before it ever touches Qdrant; and every loop iteration is allowed to fail, self-diagnose, and retry before it's allowed to answer.
+**Read the graph as an enterprise decision funnel:** every request passes through the security guardrail firewall before it ever reaches the semantic cache; only a genuine cache miss triggers episodic memory compilation and pays the cost of the full LangGraph agentic loop.
 
 ---
 
 ## 🚀 Core Architectural Pillars
 
-### 1. Hybrid Retrieval Engine with Cross-Encoder Reranking
-To eliminate vector retrieval blindness on dense technical documentation, the retrieval pipeline abandons standard semantic search in favor of a multi-stage fusion architecture:
+### 1. Enterprise Safety Guardrails & Input Shield
+Before any query touches the cache, memory, or the reasoning graph, it passes through a dedicated firewall layer:
 
-- **Ingestion Engine** — custom chunking strategies preserve tabular formatting (e.g., Markdown hardware matrices) and parse multi-page enterprise PDFs without breaking semantic boundaries.
-- **Reciprocal Rank Fusion (RRF)** — runs simultaneous sparse keyword lookups (`BM25`) and dense semantic vector search (`all-MiniLM-L6-v2`) against a local **Qdrant** container, fusing scores to balance exact part-number matches against conceptual queries.
-- **Deep Reranking** — top RRF candidates pass through a local **Cross-Encoder** (`ms-marco-MiniLM-L-6-v2`) to score and lock in the most factually dense context chunks before prompt injection.
+- **Prompt Injection Defense** — pattern-matching heuristics intercept adversarial jailbreaks and prompt-hijacking attempts before they reach the LLM.
+- **Physical Safety Envelope** — monitors tool arguments and parameters to enforce hard limits that cannot be bypassed by the model, regardless of what it's asked to compute or recommend: thermal cut-off ≤ 75°C, absolute voltage ceiling ≤ 14V, and chassis current threshold ≤ 2.4A.
 
-### 2. Cyclic LangGraph State Machine & Self-Healing AI
+### 2. Advanced Query Transformation & Multi-Query RRF Retrieval
+Raw user prompts are frequently too literal, too narrow, or too conversational to match well against dense technical documentation:
+
+- **HyDE & Step-Back Expansion** — a lightweight model (`llama-3.1-8b-instant`) expands each retrieval-bound query into a Hypothetical Document Embedding (a synthetic "ideal spec excerpt") and a broader Step-Back question, closing the vocabulary gap between short prompts and dense technical manuals.
+- **Multi-Query Reciprocal Rank Fusion (RRF)** — runs parallel BM25 sparse lookups and dense vector search via Qdrant's modern `.query_points()` API (Qdrant v1.18+), fusing all query variants into one ranked candidate set.
+- **Deep Reranking** — pooled candidates pass through a local Cross-Encoder (`ms-marco-MiniLM-L-6-v2`) to lock in the most factually relevant chunks before prompt injection.
+
+### 3. Cyclic LangGraph State Machine & Self-Healing AI
 Standard linear chains fail on multi-hop engineering problems. This system implements a cyclic graph using **LangGraph**:
 
-- **State Memory with Append Reducers** — uses `Annotated[Sequence[BaseMessage], operator.add]` so tool outputs are appended to shared state rather than overwriting it, preventing amnesia across multi-step reasoning loops.
-- **Deterministic AST Math Engine** — the LLM is never trusted to do arithmetic mentally. All mathematical operations are routed to a sandboxed Python `ast.parse` evaluator.
-- **Autonomous Self-Healing** — if a tool call fails (e.g., malformed arguments in an LLM-generated expression), the graph catches the exception, appends it to shared memory, and loops back to the reasoning node so the model can diagnose and correct itself in real time.
-- **High-Speed Inference** — served via **Groq LPU** (`llama-3.3-70b-versatile`) with an automated round-robin multi-key rotator to bypass free-tier rate limits, executing multi-step tool loops in under 2 seconds.
+- **Append Reducers** — uses `Annotated[Sequence[BaseMessage], operator.add]` so tool outputs append to shared state rather than overwriting it, preventing amnesia across multi-step reasoning loops.
+- **Deterministic AST Math Engine** — all calculations are sandboxed through Python's `ast.parse` evaluator, preventing LLM arithmetic hallucination entirely.
+- **Autonomous Self-Healing** — tool execution exceptions are caught and fed back into shared memory, letting the model diagnose and correct its own syntax in real time rather than failing the request.
+- **Load-Balanced Inference** — served via **Groq LPU** (`llama-3.3-70b-versatile`) with an automated round-robin multi-key rotator to bypass free-tier rate limits.
 
-### 3. Query Transformation: HyDE + Step-Back Prompting
-Raw user queries are frequently too literal, too narrow, or too conversational to match well against dense technical documentation. Before a retrieval-bound tool call reaches Qdrant, it passes through a transformation stage:
+### 4. Sub-15ms Redis Semantic Caching & Episodic Memory
+- **Semantic Vector Cache** — checks incoming query embeddings against a Redis VSS index. Queries scoring ≥ 0.92 cosine similarity bypass the entire agent, dropping latency from ~1,800ms to ~12ms at $0.00 token cost.
+- **Episodic Memory** — persistent hardware constraints are stored as O(1) Redis Hashes, and chronological session milestones as LTRIM-capped Redis Lists, giving the agent continuity across distributed sessions rather than starting cold on every request.
 
-- **HyDE (Hypothetical Document Embeddings)** — for spec-lookup queries, the LLM first drafts a hypothetical "ideal answer" document, embeds *that* instead of the raw query, and searches against it — closing the semantic gap between how a question is phrased and how the answer is actually written in source documentation.
-- **Step-Back Abstraction** — for narrow or highly specific queries (e.g., a single part number or a nested multi-hop question), the graph generates a broader, more general version of the question first to retrieve the surrounding conceptual context, then re-grounds the specific answer against it.
-- Both transformations feed into the same **Qdrant Multi-Query RRF** stage, so retrieval quality improves without changing the underlying hybrid search or reranking logic.
+### 5. Production API & Containerized Deployment
+The system is no longer a set of standalone scripts — it's wrapped as a deployable service:
 
-### 4. Redis Episodic Memory & Persistent User Context
-Beyond caching identical queries, the system now maintains **cross-session memory** so the agent doesn't start cold on every request:
-
-- On a cache miss, the graph loads a user's episodic memory record from Redis — prior constraints, preferred units, previously resolved ambiguities, and session-level context — and injects it into the reasoning state before the LLM sees the query.
-- This closes a real gap in the original design: a purely stateless RAG+cache loop re-derives the same clarifying context on every session. Episodic memory lets the agent behave like it "remembers" a user across conversations, not just across identical cached queries.
-- Memory writes happen alongside cache writes at the end of a successful reasoning loop, keeping both layers consistent.
-
-### 5. Sub-15ms Redis Semantic Caching & RAGAS CI/CD Evaluation
-Production readiness comes from formal evaluation and caching layers, not manual spot-checks:
-
-- **Redis Semantic Vector Cache** — incoming queries are embedded via `all-MiniLM-L6-v2` and checked against a local **Redis Vector Similarity Search (VSS)** flat index. Queries scoring ≥ `0.92` cosine similarity bypass LangGraph, memory lookup, and Qdrant entirely, dropping latency from ~1,800ms to ~12ms at $0.00 token cost.
-- **RAGAS CI/CD Automated Benchmarking** — replaces manual "vibe checks" with programmatic regression testing. An independent LLM judge (**Google Gemini 2.5 Flash**) scores live pipeline outputs against ground-truth references across three metrics:
-  - **Context Precision** — verifies Qdrant + Cross-Encoder rank factual truth at the top.
-  - **Faithfulness** — measures hallucination rate and entailment against retrieved specs.
-  - **Answer Relevancy** — ensures responses resolve user intent without conversational drift.
+- **FastAPI Backend** — an async production web server exposes the agent over HTTP with interactive Swagger docs, replacing ad-hoc module invocations with a real API surface.
+- **Docker Compose Stack** — Qdrant, Redis, and the FastAPI server are orchestrated as a single multi-container stack, so the entire system starts with one command instead of manually wiring up local infrastructure.
 
 ---
 
@@ -101,7 +99,7 @@ Production readiness comes from formal evaluation and caching layers, not manual
 
 Automated evaluation generated via `src/evals/ragas_benchmark.py` against complex hardware-spec and multi-hop arithmetic workloads:
 
-| Metric | Measured Score | Target | Status |
+| Metric | Measured Score | Enterprise Target | Status |
 | :--- | :---: | :---: | :---: |
 | **Context Precision** | `0.8333` | `> 0.80` | 🟢 PASSED |
 | **Faithfulness** | `0.7778`* | `> 0.75` | 🟢 PASSED |
@@ -109,7 +107,7 @@ Automated evaluation generated via `src/evals/ragas_benchmark.py` against comple
 | **Semantic Cache Latency** | `12–32 ms` | `< 50 ms` | 🟢 PASSED |
 | **Full Agent Loop Latency** | `1.4–1.8 s` | `< 3.0 s` | 🟢 PASSED |
 
-<sub>*Faithfulness variance accounts for dynamic AST tool calculations (e.g., current × voltage) where numeric results are synthesized via code execution rather than static text extraction. Sample size is currently small (n=3 seed questions) — treat these numbers as illustrative of the eval harness, not a statistically robust benchmark, until the question set is expanded.</sub>
+<sub>*Faithfulness variance accounts for dynamic AST tool calculations (e.g., current × voltage) where numeric results are synthesized via real-time code execution rather than static text extraction. Sample size is currently small (n=3 seed questions) — treat these numbers as illustrative of the eval harness, not a statistically robust benchmark, until the question set is expanded.</sub>
 
 ---
 
@@ -117,13 +115,15 @@ Automated evaluation generated via `src/evals/ragas_benchmark.py` against comple
 
 | Layer | Technology |
 | :--- | :--- |
-| **Orchestration & State Machine** | LangGraph, LangChain Core, Pydantic v2 |
-| **Inference Engines** | Groq LPU (`llama-3.3-70b-versatile`), Google Gemini (`gemini-2.5-flash` for evals) |
-| **Vector Databases** | Qdrant (local Docker, RAG), Redis Stack (local Docker, semantic cache + episodic memory) |
+| **API Backend** | FastAPI, Uvicorn, Pydantic v2 |
+| **Orchestration & State Machine** | LangGraph, LangChain Core |
+| **Inference Engines** | Groq LPU (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`), Google Gemini (`gemini-2.5-flash` for evals) |
+| **Vector & Memory Databases** | Qdrant (Docker, RAG), Redis Stack (Docker, VSS cache + episodic hashes) |
 | **Query Transformation** | HyDE (Hypothetical Document Embeddings), Step-Back Prompting |
 | **Embeddings & Rerankers** | Sentence-Transformers (`all-MiniLM-L6-v2`), HuggingFace Cross-Encoders (`ms-marco-MiniLM-L-6-v2`) |
+| **Safety & Guardrails** | Custom prompt-injection heuristics, physical safety envelope validators |
+| **Containerization** | Docker, Docker Compose, `uv` package manager |
 | **Evaluation & Testing** | RAGAS `v0.2+`, HuggingFace Datasets, NumPy, Pandas |
-| **Package & Dependency Manager** | `uv` (Rust-based Python environment manager) |
 
 ---
 
@@ -133,25 +133,14 @@ Automated evaluation generated via `src/evals/ragas_benchmark.py` against comple
 1. **Docker Desktop** installed and running.
 2. **Python 3.12+** and **`uv`** installed.
 
-### 1. Clone & Install Dependencies
+### 1. Spin Up the Full Containerized Stack (Docker Compose)
+The cleanest way to run the entire application — Qdrant, Redis, and the FastAPI server — is via Docker Compose:
 ```bash
-git clone https://github.com/harshagm665-netizen/Advance-ai-copilot.git
-cd Advance-ai-copilot
-uv venv
-uv sync
+docker compose up --build -d
 ```
+Once running, open `http://localhost:8000/docs` for interactive FastAPI Swagger documentation.
 
-### 2. Spin Up Local Infrastructure (Qdrant + Redis)
-```bash
-# Start Qdrant Vector Database
-docker run -d --name qdrant_loc -p 6333:6333 qdrant/qdrant:latest
-
-# Start Redis Stack (with RediSearch & Vector modules enabled — used for both cache and episodic memory)
-docker run -d --name redis-semantic-cache -p 6379:6379 -p 8001:8001 redis/redis-stack:latest
-```
-
-### 3. Configure Environment Variables
-Copy the template file and insert your own keys:
+### 2. Configure Environment Variables
 ```bash
 cp .env.example .env
 ```
@@ -164,15 +153,22 @@ $env:GOOGLE_API_KEY = "your_gemini_key"               # for RAGAS automated eval
 ```
 > ⚠️ Never commit real keys or paste them into shared terminals/logs — treat `.env` as gitignored and rotate any key that leaks into a log, chat, or screenshot.
 
-### 4. Execute Pipeline Verifications
+### 3. Local Development & Pipeline Verifications
+If you prefer running modules directly via `uv` instead of the full container stack:
 ```bash
-# Run the LangGraph agentic state machine
-uv run python -m src.agent.graph
+# Ingest hardware specs into Qdrant
+uv run python -m src.retrieval.ingestion
 
-# Verify sub-15ms Redis semantic caching
-uv run python -m src.cache.semantic_cache
+# Test HyDE transformations & Multi-Query RRF search
+uv run python -m src.retrieval.hybrid_search
 
-# Execute the automated RAGAS evaluation suite
+# Verify Redis episodic memory
+uv run python -m src.memory.episodic_memory
+
+# Verify enterprise security guardrails
+uv run python -m src.agent.guardrails
+
+# Run the automated RAGAS evaluation suite
 uv run python -m src.evals.ragas_benchmark
 ```
 
@@ -186,23 +182,29 @@ Advance-ai-copilot/
 │   ├── agent/
 │   │   ├── __init__.py
 │   │   ├── graph.py             # LangGraph cyclic state machine & conditional router
+│   │   ├── guardrails.py        # Enterprise security firewall & input/output shield
 │   │   └── tools.py             # Deterministic AST math & Qdrant retrieval tools
+│   ├── api/
+│   │   ├── __init__.py
+│   │   └── server.py            # FastAPI async production web server
 │   ├── cache/
 │   │   ├── __init__.py
 │   │   └── semantic_cache.py    # Redis vector similarity search & semantic caching
-│   ├── memory/
-│   │   ├── __init__.py
-│   │   └── episodic_memory.py   # Redis-backed persistent user context across sessions
 │   ├── evals/
 │   │   ├── __init__.py
 │   │   └── ragas_benchmark.py   # Automated CI/CD suite with round-robin key rotation
+│   ├── memory/
+│   │   ├── __init__.py
+│   │   └── episodic_memory.py   # Redis Hash constraints & LTRIM chronological episode logs
 │   └── retrieval/
 │       ├── __init__.py
 │       ├── hybrid_search.py     # Qdrant BM25 + Dense RRF + Cross-Encoder reranking
-│       ├── query_transform.py   # HyDE + Step-Back query transformation
-│       └── ingestion.py         # Tabular markdown & PDF data parsing pipeline
+│       ├── ingestion.py         # Tabular markdown & hardware specification parser
+│       └── query_transform.py   # HyDE synthetic doc & Step-Back query expansion engine
 ├── .env.example                 # Template for required environment variables
 ├── .gitignore                   # Strict exclusions for secrets, venvs, and local DBs
+├── Dockerfile                   # Production container definition via uv
+├── docker-compose.yml           # Multi-container stack (Qdrant, Redis, FastAPI)
 ├── pyproject.toml               # Modern dependency definitions via uv
 └── README.md                    # System architecture documentation
 ```
@@ -212,12 +214,13 @@ Advance-ai-copilot/
 ## 🗺️ Engineering Roadmap
 
 - [x] **Phase 1** — Hybrid RRF ingestion, dense embeddings, and cross-encoder reranking
-- [x] **Phase 2** — LangGraph ReAct cyclic graph, AST math execution, self-healing loops
+- [x] **Phase 2** — LangGraph ReAct cyclic graph, AST math execution, and self-healing loops
 - [x] **Phase 3** — Redis vector semantic caching and automated RAGAS CI/CD evaluation suite
-- [x] **Phase 4** — Advanced query transformations (Step-Back Prompting & HyDE)
+- [x] **Phase 4** — Advanced query transformations (Step-Back Prompting & HyDE expansion)
 - [x] **Phase 5** — Long-term episodic user memory across distributed Redis sessions
-- [ ] **Phase 6** — Enterprise guardrails (NeMo Guardrails / Llama-Guard) for input/output sanitization
-- [ ] **Phase 7** — Production containerization & cloud deployment (FastAPI + Docker Compose + AWS/GCP)
+- [x] **Phase 6** — Enterprise guardrails (prompt injection defense & physical safety envelope)
+- [x] **Phase 7** — Production containerization & deployment (FastAPI + Docker Compose stack)
+- [ ] **Phase 8** — Cloud deployment (AWS/GCP), observability (structured tracing), and load testing
 
 ---
 
