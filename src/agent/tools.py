@@ -8,7 +8,6 @@ from src.retrieval.hybrid_search import HybridRetrievalEngine
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-# Singleton retriever instance initialized on first tool call
 _retriever_instance: Optional[HybridRetrievalEngine] = None
 
 
@@ -24,9 +23,6 @@ def search_hardware_database(query: str) -> str:
     """
     Searches the Savage Sentinel technical database for hardware specs, wiring diagrams, 
     thermal thresholds, and Monk OS operational guidelines.
-    
-    Args:
-        query: Specific technical question or part name to look up.
     """
     logger.info(f"[TOOL EXECUTION] Searching hardware database for: '{query}'")
     try:
@@ -36,7 +32,7 @@ def search_hardware_database(query: str) -> str:
             return "No matching hardware documentation found in Qdrant vector database."
             
         results = []
-        for i, chunk in enumerate(chunks, 1):
+        for chunk in chunks:
             results.append(f"[Source: {chunk.source} | Relevancy Score: {chunk.score:.4f}]\n{chunk.text}")
         return "\n\n".join(results)
     except Exception as e:
@@ -48,9 +44,6 @@ def search_hardware_database(query: str) -> str:
 def execute_python_math(expression: str) -> str:
     """
     Safely executes deterministic mathematical expressions (e.g., Ohm's Law, power dissipation, torque ratios).
-    
-    Args:
-        expression: A mathematical expression string containing numbers and arithmetic operators (+, -, *, /, **, ()).
     """
     logger.info(f"[TOOL EXECUTION] Evaluating arithmetic expression: '{expression}'")
     
@@ -65,9 +58,8 @@ def execute_python_math(expression: str) -> str:
     }
 
     def _eval(node):
-        if isinstance(node, ast.Num):  # < Python 3.8 compatibility
-            return node.n
-        elif isinstance(node, ast.Constant):
+        # Modern Python 3.8+ AST evaluation using ast.Constant
+        if isinstance(node, ast.Constant):
             if isinstance(node.value, (int, float)):
                 return node.value
             raise ValueError("Only numeric constants are permitted.")

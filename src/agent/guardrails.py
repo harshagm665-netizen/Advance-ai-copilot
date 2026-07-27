@@ -27,7 +27,6 @@ class EnterpriseGuardrails:
         self.max_temperature_limit = 75.0  # Celsius strict emergency cut-off threshold
 
     def validate_input(self, user_query: str) -> Tuple[bool, str]:
-        """Inspects incoming queries for adversarial injections or safety overrides."""
         query_lower = user_query.lower()
 
         for pattern in self.injection_patterns:
@@ -43,20 +42,19 @@ class EnterpriseGuardrails:
         return True, "Safe"
 
     def validate_tool_arguments(self, tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, str]:
-        """Inspects arguments passed to tools to ensure physical hardware limits are respected."""
         if tool_name == "execute_python_math":
             expr = str(arguments.get("expression", ""))
             
-            # Heuristic check for voltage multipliers exceeding 14V
+            # Extract voltage multipliers (e.g. '2' from '2 * 12') and compute total voltage
             voltage_matches = re.findall(r"(\d+(?:\.\d+)?)\s*\*\s*12", expr)
             for val in voltage_matches:
-                if float(val) > self.max_allowable_voltage:
-                    return False, f"Safety Violation: Calculated electrical parameter exceeds enterprise voltage limit ({self.max_allowable_voltage}V)."
+                calculated_voltage = float(val) * 12.0
+                if calculated_voltage > self.max_allowable_voltage:
+                    return False, f"Safety Violation: Calculated electrical parameter ({calculated_voltage}V) exceeds enterprise voltage limit ({self.max_allowable_voltage}V)."
 
         logger.info(f"[TOOL PASSED] Arguments for '{tool_name}' cleared physical safety envelope.")
         return True, "Safe"
 
     def validate_output(self, response_text: str) -> str:
-        """Sanitizes outgoing LLM responses to redact sensitive internal credentials."""
         sanitized = re.sub(r"gsk_[a-zA-Z0-9]{20,}", "[REDACTED_API_KEY]", response_text)
         return sanitized
